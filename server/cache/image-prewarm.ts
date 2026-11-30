@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { after } from 'next/server';
 
 /**
@@ -9,9 +10,10 @@ import { after } from 'next/server';
  * HTML arrives, which can trip GSC Live Test's first-crawl timeout (`Other error`).
  *
  * Starting a deduplicated loopback warm-up (`http://127.0.0.1:${PORT}/_next/image`)
- * the instant `loadBookBySlug`/`loadExamBySlug` resolves in `generateMetadata()` gives
- * Next.js's built-in `.next/cache/images` optimizer an ~800-1200ms head start before
- * Googlebot even parses the `<img>` tag, with ZERO milliseconds added to HTML TTFB.
+ * over native `node:http` (bypassing Next.js's patched `fetch` so ISR routes with
+ * `revalidate` + `generateStaticParams` never trip `DYNAMIC_SERVER_USAGE` 500 errors)
+ * gives Next.js's `.next/cache/images` optimizer a head start before Googlebot parses
+ * the `<img>` tag, with ZERO milliseconds added to HTML TTFB.
  */
 
 const ALLOWED_REMOTE_HOSTS = new Set([
@@ -77,6 +79,55 @@ function pruneWarmCache(now: number): void {
   }
 }
 
+function requestLoopbackImage(loopbackUrl: string): Promise<boolean> {
+  let parsed: URL;
+  try {
+    parsed = new URL(loopbackUrl);
+  } catch {
+    return Promise.resolve(false);
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: Number(parsed.port) || 3000,
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'GET',
+        timeout: LOOPBACK_WARM_TIMEOUT_MS,
+        headers: {
+          Accept: 'image/webp,image/*,*/*;q=0.8',
+          'User-Agent': 'ExamDash-Internal-ImageWarmer/1.0',
+        },
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        const ok = statusCode >= 200 && statusCode < 300;
+        // Drain body so the underlying socket closes cleanly and the image finishes writing to cache
+        res.on('data', () => {});
+        res.on('end', () => finish(ok));
+        res.on('error', () => finish(false));
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy();
+      finish(false);
+    });
+    req.on('error', () => {
+      finish(false);
+    });
+    req.end();
+  });
+}
+
 function warmSingleWidth(imageUrl: string, width: number, quality = 75): Promise<void> {
   const loopbackUrl = buildLoopbackNextImageUrl(imageUrl, width, quality);
   if (!loopbackUrl) return Promise.resolve();
@@ -92,29 +143,16 @@ function warmSingleWidth(imageUrl: string, width: number, quality = 75): Promise
   if (existing) return existing;
 
   const task = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), LOOPBACK_WARM_TIMEOUT_MS);
     try {
-      const res = await fetch(loopbackUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        cache: 'no-store',
-        signal: controller.signal,
-        headers: {
-          Accept: 'image/webp,image/*,*/*;q=0.8',
-          'User-Agent': 'ExamDash-Internal-ImageWarmer/1.0',
-        },
-      });
-      await res.arrayBuffer().catch(() => undefined);
-      if (res.ok) {
+      const ok = await requestLoopbackImage(loopbackUrl);
+      if (ok) {
         const doneAt = Date.now();
         pruneWarmCache(doneAt);
         warmedImageCache.set(cacheKey, doneAt + WARM_TTL_MS);
       }
     } catch {
-      // Never impact SSR if loopback warm-up times out or runs during build
+      // Never impact SSR/ISR if loopback warm-up times out or runs during build
     } finally {
-      clearTimeout(timer);
       inflightWarms.delete(cacheKey);
     }
   })();

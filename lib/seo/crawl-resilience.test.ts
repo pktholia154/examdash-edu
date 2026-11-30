@@ -154,3 +154,16 @@ test('root home pagination emits clean canonicals, hrefs, middleware 301 for /?p
   assert.equal(page1Res.headers.get('location'), 'https://exam-dash.com/');
 });
 
+test('image-prewarm avoids Next.js-patched no-store fetch so ISR detail routes never crash with 500', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const source = fs.readFileSync(
+    path.join(process.cwd(), 'server/cache/image-prewarm.ts'),
+    'utf8'
+  );
+  assert.match(source, /import\s+http\s+from\s+['"]node:http['"]/);
+  assert.doesNotMatch(source, /\bfetch\s*\(/);
+  assert.doesNotMatch(source, /cache\s*:\s*['"]no-store['"]/);
+});
+
+
