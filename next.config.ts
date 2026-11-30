@@ -241,13 +241,25 @@ const nextConfig: NextConfig = {
             appShared: {
               name: 'app-shared',
               chunks: 'initial',
-              minChunks: 10,
+              minChunks: 2,
               minSize: 0,
               priority: 25,
               reuseExistingChunk: true,
-              test: (module: { type?: string; resource?: string }) =>
-                !module?.type?.startsWith('css/') &&
-                !(module?.resource || '').includes('firebase'),
+              test: (module: { type?: string; resource?: string }) => {
+                if (module?.type?.startsWith('css/')) return false;
+                const res = (module?.resource || '').replace(/\\/g, '/');
+                if (
+                  /\/(?:firebase|@firebase|katex|pdfjs-dist|razorpay|react-markdown|remark-|rehype-|unified|micromark|mdast-|hast-)/i.test(
+                    res
+                  ) ||
+                  /\/features\/(?:reader|attempt|admin|profile|library|payments)\//i.test(
+                    res
+                  )
+                ) {
+                  return false;
+                }
+                return true;
+              },
             },
           },
         };

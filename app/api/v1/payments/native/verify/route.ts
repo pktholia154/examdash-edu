@@ -4,6 +4,7 @@ import { getCatalogItemsByRefs } from '../../../../../../server/repositories/cat
 import type { CollectionName } from '../../../../../../lib/types/catalog';
 import {
   computePurchaseExpiryIso,
+  isValidValidityMonthsForCollection,
   resolveValiditySelection,
 } from '../../../../../../lib/validity/pricing';
 
@@ -70,6 +71,15 @@ export async function POST(req: NextRequest) {
   const nowIso = new Date().toISOString();
   const validityByKey = new Map<string, number>();
   for (const raw of body.items) {
+    if (
+      raw.validityMonths !== undefined &&
+      !isValidValidityMonthsForCollection(raw.collectionName, raw.validityMonths)
+    ) {
+      return NextResponse.json(
+        { error: 'One or more selected validity periods are invalid.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
     if (typeof raw.validityMonths === 'number') {
       validityByKey.set(`${raw.collectionName}:${raw.id}`, raw.validityMonths);
     }

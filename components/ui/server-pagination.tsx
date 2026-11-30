@@ -12,6 +12,8 @@ export interface ServerPaginationProps {
   ariaLabel: string;
   isFiltered?: boolean;
   filterQueryWithoutPage?: string;
+  className?: string;
+  summaryText?: string;
 }
 
 export function buildPaginationHref(basePath: string, page: number): string {
@@ -55,7 +57,7 @@ export function buildVisiblePageNumbers(
 /**
  * Pure Server-Rendered Crawl Pagination (`<a href>` Zero-JS Graph):
  * Ensures Googlebot, Bingbot, and AI search citation bots discover every paginated
- * catalog & category hub archive (`/books/category/[slug]?page=2`, ...) without executing client JS,
+ * catalog & category hub archive (`/books/category/[slug]?page=2`, `/?page=2`, ...) without executing client JS,
  * while switching to crawl-proof `<button>` controls whenever facet filters are active.
  */
 export function ServerPagination({
@@ -67,6 +69,8 @@ export function ServerPagination({
   ariaLabel,
   isFiltered = false,
   filterQueryWithoutPage = '',
+  className,
+  summaryText,
 }: ServerPaginationProps) {
   const computedTotalPages =
     typeof totalCount === 'number' && totalCount > 0
@@ -103,76 +107,87 @@ export function ServerPagination({
   return (
     <nav
       aria-label={ariaLabel}
-      className="ed-container pb-8 pt-2 flex flex-wrap items-center justify-center gap-1.5"
-    >
-      {hasPrev ? (
-        <a
-          href={buildPaginationHref(basePath, currentPage - 1)}
-          rel="prev"
-          className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] transition-colors whitespace-nowrap shrink-0"
-        >
-          <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Previous</span>
-        </a>
-      ) : (
-        <span
-          aria-disabled="true"
-          className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-muted)] opacity-50 select-none"
-        >
-          <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Previous</span>
-        </span>
+      className={cn(
+        'ed-container pb-8 pt-2 flex flex-col items-center gap-2.5',
+        className
       )}
-
-      {visibleTokens.map((token) => {
-        if (token === 'ellipsis-start' || token === 'ellipsis-end') {
-          return (
-            <span
-              key={token}
-              aria-hidden="true"
-              className="inline-flex items-center justify-center min-h-12 min-w-9 text-xs font-semibold text-[var(--text-muted)] select-none"
-            >
-              …
-            </span>
-          );
-        }
-
-        const isCurrent = token === currentPage;
-        return (
+    >
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
+        {hasPrev ? (
           <a
-            key={`page-${token}`}
-            href={buildPaginationHref(basePath, token)}
-            aria-current={isCurrent ? 'page' : undefined}
-            aria-label={`Page ${token}`}
-            className={cn(
-              'inline-flex items-center justify-center min-h-12 min-w-12 px-3 rounded-lg text-xs font-semibold tabular-nums transition-colors',
-              isCurrent
-                ? 'bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]'
-                : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]'
-            )}
+            href={buildPaginationHref(basePath, currentPage - 1)}
+            rel="prev"
+            className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] transition-colors whitespace-nowrap shrink-0"
           >
-            {token}
+            <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Previous</span>
           </a>
-        );
-      })}
+        ) : (
+          <span
+            aria-disabled="true"
+            className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-muted)] opacity-50 select-none"
+          >
+            <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Previous</span>
+          </span>
+        )}
 
-      {hasNext ? (
-        <a
-          href={buildPaginationHref(basePath, currentPage + 1)}
-          rel="next"
-          className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] transition-colors"
-        >
-          <span>Next</span>
-          <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-        </a>
-      ) : (
-        <span
-          aria-disabled="true"
-          className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-muted)] opacity-50 select-none"
-        >
-          <span>Next</span>
-          <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-        </span>
+        {visibleTokens.map((token) => {
+          if (token === 'ellipsis-start' || token === 'ellipsis-end') {
+            return (
+              <span
+                key={token}
+                aria-hidden="true"
+                className="inline-flex items-center justify-center min-h-12 min-w-9 text-xs font-semibold text-[var(--text-muted)] select-none"
+              >
+                …
+              </span>
+            );
+          }
+
+          const isCurrent = token === currentPage;
+          return (
+            <a
+              key={`page-${token}`}
+              href={buildPaginationHref(basePath, token)}
+              aria-current={isCurrent ? 'page' : undefined}
+              aria-label={`Page ${token}`}
+              className={cn(
+                'inline-flex items-center justify-center min-h-12 min-w-12 px-3 rounded-lg text-xs font-semibold tabular-nums transition-colors',
+                isCurrent
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-primary-ink)]'
+                  : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]'
+              )}
+            >
+              {token}
+            </a>
+          );
+        })}
+
+        {hasNext ? (
+          <a
+            href={buildPaginationHref(basePath, currentPage + 1)}
+            rel="next"
+            className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] transition-colors"
+          >
+            <span>Next</span>
+            <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </a>
+        ) : (
+          <span
+            aria-disabled="true"
+            className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-muted)] opacity-50 select-none"
+          >
+            <span>Next</span>
+            <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </span>
+        )}
+      </div>
+
+      {summaryText && (
+        <p className="text-xs text-[var(--text-muted)] tabular-nums">
+          {summaryText}
+        </p>
       )}
     </nav>
   );

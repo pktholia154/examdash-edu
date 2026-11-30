@@ -22,7 +22,10 @@ import type {
   CollectionName,
 } from '../../lib/types/catalog';
 import type { CheckoutItemRef } from '../../lib/payments/checkout-adapter';
-import { resolveValiditySelection } from '../../lib/validity/pricing';
+import {
+  isValidValidityMonthsForCollection,
+  resolveValiditySelection,
+} from '../../lib/validity/pricing';
 import { useAuth } from '../auth/auth-provider';
 import { useToast } from '../toast/toast-context';
 
@@ -153,18 +156,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const storedItems = useMemo<CartItem[]>(() => {
+  const { storedItems, needsValidityMigration } = useMemo<{
+    storedItems: CartItem[];
+    needsValidityMigration: boolean;
+  }>(() => {
     try {
       const parsed = JSON.parse(cartStore.raw);
-      if (!Array.isArray(parsed)) return [];
-      return (parsed as CartItem[]).map((item) => {
-        if (
-          typeof item.validityMonths === 'number' &&
-          typeof item.validityLabel === 'string' &&
-          typeof item.baseBuyPrice === 'number'
-        ) {
-          return item;
-        }
+      if (!Array.isArray(parsed)) {
+        return { storedItems: [], needsValidityMigration: false };
+      }
+      let migrated = false;
+      const normalized = (parsed as CartItem[]).map((item) => {
         const basePrice =
           typeof item.baseBuyPrice === 'number' ? item.baseBuyPrice : item.buyPrice;
         const resolved = resolveValiditySelection(
@@ -172,6 +174,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           basePrice,
           item.validityMonths
         );
+        if (
+          isValidValidityMonthsForCollection(
+            item.collectionName,
+            item.validityMonths
+          ) &&
+          typeof item.validityLabel === 'string' &&
+          item.validityLabel === resolved.label &&
+          typeof item.baseBuyPrice === 'number'
+        ) {
+          return item;
+        }
+        migrated = true;
         return {
           ...item,
           baseBuyPrice: basePrice,
@@ -181,8 +195,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           validityLabel: resolved.label,
         };
       });
+      return { storedItems: normalized, needsValidityMigration: migrated };
     } catch {
-      return [];
+      return { storedItems: [], needsValidityMigration: false };
     }
   }, [cartStore.raw]);
 
@@ -193,10 +208,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!cartStore.hydrated) return;
-    if (items.length !== storedItems.length) {
+    if (needsValidityMigration || items.length !== storedItems.length) {
       writeCartStorage(items);
     }
-  }, [cartStore.hydrated, items, storedItems.length]);
+  }, [cartStore.hydrated, items, needsValidityMigration, storedItems.length]);
 
   useEffect(() => {
     if (!isOpen) return;

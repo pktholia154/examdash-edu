@@ -125,6 +125,43 @@ export function serializeSafeJsonLd(payload: Record<string, unknown>): string {
 }
 
 /**
+ * Infers the accurate MIME type (`image/jpeg`, `image/png`, `image/webp`, `image/avif`, `image/gif`)
+ * from any cover URL, safely handling Firebase Storage percent-encoded object paths
+ * (e.g. `/o/public%2Fcovers%2FZ1049_cover.jpg?alt=media&token=...`).
+ */
+export function inferImageMimeType(
+  rawUrl?: string | null,
+  fallback?: string
+): string | undefined {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return fallback;
+
+  let pathCandidate = trimmed;
+  try {
+    const parsed = new URL(trimmed, PRODUCTION_CANONICAL_ORIGIN);
+    pathCandidate = parsed.pathname;
+  } catch {
+    pathCandidate = trimmed.split(/[?#]/)[0] || '';
+  }
+
+  let decoded = pathCandidate;
+  try {
+    decoded = decodeURIComponent(pathCandidate);
+  } catch {
+    decoded = pathCandidate;
+  }
+
+  const extMatch = decoded.toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+  const ext = extMatch?.[1];
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'avif') return 'image/avif';
+  if (ext === 'gif') return 'image/gif';
+  return fallback;
+}
+
+/**
  * Builds a Schema.org `ImageObject` enriched with Firestore `imageUrl` and `imageMeta`
  * fields (`title`, `caption`, `alt`, `description`, `keywords`) for rich image SEO.
  * Falls back to the canonical static brand icon when an item has no cover image yet.
@@ -145,13 +182,14 @@ export function buildItemCoverSchemaImage(params: {
   const caption = meta?.caption || meta?.alt || params.title;
   const description = meta?.description || params.fallbackDescription;
   const name = meta?.title || params.title;
+  const encodingFormat = inferImageMimeType(cleanUrl);
 
   return {
     '@type': 'ImageObject',
     '@id': `${params.pageUrl}#cover-image`,
     url: cleanUrl,
     contentUrl: cleanUrl,
-    encodingFormat: 'image/png',
+    ...(encodingFormat ? { encodingFormat } : {}),
     representativeOfPage: true,
     name,
     caption,

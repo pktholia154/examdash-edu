@@ -160,7 +160,7 @@ test('computeItemsDigest is order-independent and price-sensitive', () => {
   assert.notEqual(d1, d3);
 
   const vShort = computeItemsDigest([
-    { collectionName: 'ExamPackDocument', id: 'e1', buyPrice: 250, currency: 'INR', validityMonths: 1 },
+    { collectionName: 'ExamPackDocument', id: 'e1', buyPrice: 250, currency: 'INR', validityMonths: 2 },
   ]);
   const vLong = computeItemsDigest([
     { collectionName: 'ExamPackDocument', id: 'e1', buyPrice: 250, currency: 'INR', validityMonths: 6 },

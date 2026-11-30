@@ -30,6 +30,7 @@ export interface CatalogSectionProps {
   initialNextOffset?: number;
   totalCount?: number;
   loadMoreLabel?: string;
+  footerSlot?: React.ReactNode;
 }
 
 const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
@@ -53,6 +54,7 @@ export function CatalogSection({
   initialNextOffset,
   totalCount,
   loadMoreLabel = 'Load More',
+  footerSlot,
 }: CatalogSectionProps) {
   const [loadedItems, setLoadedItems] =
     useState<Array<CatalogCardDTO | CatalogItemDTO>>(items);
@@ -202,7 +204,7 @@ export function CatalogSection({
 
   const badgeCount = hasActiveFilters
     ? filteredAndSorted.length
-    : hasMore && typeof totalCount === 'number'
+    : typeof totalCount === 'number'
       ? effectiveTotal
       : loadedItems.length;
 
@@ -389,50 +391,55 @@ export function CatalogSection({
             ))}
           </div>
 
-          {hasMore && collectionName && (
-            <div
-              data-nosnippet=""
-              className="mt-6 flex flex-col items-center gap-2"
-            >
-              {loadError && (
-                <p
-                  role="alert"
-                  className="text-xs font-medium text-[var(--semantic-danger)] text-center"
-                >
-                  {loadError}
-                </p>
-              )}
-
-              <button
-                type="button"
-                onClick={handleLoadMore}
-                disabled={isLoadingMore}
-                aria-busy={isLoadingMore}
-                className="min-h-[48px] w-full sm:w-auto sm:min-w-[220px] px-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-sm font-semibold text-[var(--text-main)] hover:bg-[var(--bg-elevated)] active:scale-[0.99] transition-all inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+          {footerSlot ? (
+            footerSlot
+          ) : (
+            hasMore &&
+            collectionName && (
+              <div
+                data-nosnippet=""
+                className="mt-6 flex flex-col items-center gap-2"
               >
-                {isLoadingMore ? (
-                  <>
-                    <Loader2
-                      className="w-4 h-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    <span>Loading...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>{loadMoreLabel}</span>
-                    <ChevronDown className="w-4 h-4" aria-hidden="true" />
-                  </>
-                )}
-              </button>
-
-              {typeof totalCount === 'number' &&
-                totalCount > loadedItems.length && (
-                  <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                    Showing {loadedItems.length} of {effectiveTotal}
+                {loadError && (
+                  <p
+                    role="alert"
+                    className="text-xs font-medium text-[var(--semantic-danger)] text-center"
+                  >
+                    {loadError}
                   </p>
                 )}
-            </div>
+
+                <button
+                  type="button"
+                  onClick={handleLoadMore}
+                  disabled={isLoadingMore}
+                  aria-busy={isLoadingMore}
+                  className="min-h-[48px] w-full sm:w-auto sm:min-w-[220px] px-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-sm font-semibold text-[var(--text-main)] hover:bg-[var(--bg-elevated)] active:scale-[0.99] transition-all inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {isLoadingMore ? (
+                    <>
+                      <Loader2
+                        className="w-4 h-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Loading...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{loadMoreLabel}</span>
+                      <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+
+                {typeof totalCount === 'number' &&
+                  totalCount > loadedItems.length && (
+                    <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                      Showing {loadedItems.length} of {effectiveTotal}
+                    </p>
+                  )}
+              </div>
+            )
           )}
         </>
       )}

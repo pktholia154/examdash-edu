@@ -15,6 +15,7 @@ import {
   buildExamDetailJsonLd,
   buildSiteOgUrl,
   getCanonicalOrigin,
+  inferImageMimeType,
   serializeSafeJsonLd,
 } from '../../../lib/seo/schema';
 import {
@@ -23,6 +24,10 @@ import {
   getCachedLiveBooksPage,
   getCachedLiveExamsPage,
 } from '../../../server/cache/catalog-cache';
+import {
+  scheduleHeroImagePrewarm,
+  scheduleRelatedThumbnailsPrewarm,
+} from '../../../server/cache/image-prewarm';
 
 export const dynamicParams = true;
 export const revalidate = 60;
@@ -31,7 +36,13 @@ export async function generateStaticParams() {
   return [];
 }
 
-const loadExamBySlug = cache(async (slug: string) => getCachedExamBySlug(slug));
+const loadExamBySlug = cache(async (slug: string) => {
+  const lookup = await getCachedExamBySlug(slug);
+  if (lookup.status === 'ok' && lookup.data.imageUrl) {
+    scheduleHeroImagePrewarm(lookup.data.imageUrl, [256, 128]);
+  }
+  return lookup;
+});
 
 export async function generateMetadata({
   params,
@@ -51,6 +62,7 @@ export async function generateMetadata({
   const canonicalUrl = `${origin}/exams/${encodedSlug}`;
   const coverUrl = exam.imageUrl || buildSiteOgUrl();
   const coverAlt = exam.imageMeta?.alt || `${exam.title} exam pack cover`;
+  const coverMimeType = inferImageMimeType(coverUrl);
 
   const description =
     exam.seoDescription ||
@@ -71,7 +83,7 @@ export async function generateMetadata({
         {
           url: coverUrl,
           alt: coverAlt,
-          type: 'image/png',
+          ...(coverMimeType ? { type: coverMimeType } : {}),
         },
       ],
     },
@@ -108,8 +120,15 @@ export default async function ExamDetailPage({
   params: Promise<{ urlSlug: string }>;
 }) {
   const { urlSlug } = await params;
-  const [lookup, examsSample, booksSample] = await Promise.all([
-    loadExamBySlug(urlSlug),
+  // React-cached from generateMetadata() (0ms hit), enabling parallel reviewSummary + related fetches
+  const lookup = await loadExamBySlug(urlSlug);
+
+  if (lookup.status !== 'ok') {
+    notFound();
+  }
+
+  const exam = lookup.data;
+  const [examsSample, booksSample, reviewSummary] = await Promise.all([
     getCachedLiveExamsPage({ limit: 4, offset: 0 }).catch(() => ({
       items: [],
       hasMore: false,
@@ -120,20 +139,20 @@ export default async function ExamDetailPage({
       hasMore: false,
       nextOffset: 0,
     })),
+    getCachedItemReviewsSummary('ExamPackDocument', exam.id),
   ]);
 
-  if (lookup.status !== 'ok') {
-    notFound();
-  }
-
-  const exam = lookup.data;
-  const reviewSummary = await getCachedItemReviewsSummary('ExamPackDocument', exam.id);
   const jsonLd = serializeSafeJsonLd(buildExamDetailJsonLd(exam, reviewSummary));
 
   const siblingExams = examsSample.items
     .filter((e) => e.urlSlug !== exam.urlSlug)
     .slice(0, 3);
   const companionBooks = booksSample.items.slice(0, 3);
+
+  scheduleRelatedThumbnailsPrewarm([
+    ...companionBooks.map((b) => b.imageUrl),
+    ...siblingExams.map((e) => e.imageUrl),
+  ]);
 
   const totalQuestionsSum = exam.MocktestTitles.reduce(
     (acc, m) => acc + m.totalQuestions,

@@ -4,6 +4,19 @@ import {
   evaluateSwrState,
   extractPreloadNextImageUrls,
 } from './crawl-resilience';
+import { NextRequest } from 'next/server';
+import { middleware } from '../../middleware';
+import {
+  buildCanonicalAlternates,
+  buildItemCoverSchemaImage,
+  inferImageMimeType,
+} from './schema';
+import { buildLoopbackNextImageUrl } from '../../server/cache/image-prewarm';
+import { parseStrictPageParam } from '../catalog/facets';
+import {
+  buildPaginationHref,
+  buildVisiblePageNumbers,
+} from '../../components/ui/server-pagination';
 
 test('evaluateSwrState distinguishes fresh, stale, and expired windows', () => {
   assert.equal(evaluateSwrState(null, 1000), 'expired');
@@ -55,3 +68,89 @@ test('extractPreloadNextImageUrls rejects non-Next-Image paths and external orig
   const urls = extractPreloadNextImageUrls(html, 'https://exam-dash.com', 3);
   assert.deepEqual(urls, []);
 });
+
+test('inferImageMimeType accurately detects .jpg, .jpeg, .png, .webp, and percent-encoded Firebase Storage URLs', () => {
+  assert.equal(
+    inferImageMimeType(
+      'https://firebasestorage.googleapis.com/v0/b/examdash-ed.firebasestorage.app/o/public%2Fcovers%2FZ1049_odisha-otet.jpg?alt=media&token=abc'
+    ),
+    'image/jpeg'
+  );
+  assert.equal(
+    inferImageMimeType(
+      'https://firebasestorage.googleapis.com/v0/b/examdash-ed.firebasestorage.app/o/public%2Fcovers%2FZ1383_cuet-pg-yoga.PNG?alt=media&token=abc'
+    ),
+    'image/png'
+  );
+  assert.equal(inferImageMimeType('/covers/sample.jpeg'), 'image/jpeg');
+  assert.equal(inferImageMimeType('/covers/sample.webp?v=2'), 'image/webp');
+  assert.equal(inferImageMimeType('/covers/no-extension'), undefined);
+  assert.equal(
+    inferImageMimeType('/covers/no-extension', 'image/jpeg'),
+    'image/jpeg'
+  );
+
+  const jpgSchema = buildItemCoverSchemaImage({
+    pageUrl: 'https://exam-dash.com/books/odisha-otet',
+    title: 'Odisha OTET',
+    fallbackDescription: 'Solved papers',
+    imageUrl:
+      'https://firebasestorage.googleapis.com/v0/b/examdash-ed.firebasestorage.app/o/public%2Fcovers%2FZ1049.jpg?alt=media&token=abc',
+  }) as Record<string, unknown>;
+  assert.equal(jpgSchema.encodingFormat, 'image/jpeg');
+});
+
+test('buildLoopbackNextImageUrl allows Firebase Storage .jpg/.png and blocks external SSRF hosts', () => {
+  const jpgUrl =
+    'https://firebasestorage.googleapis.com/v0/b/examdash-ed.firebasestorage.app/o/public%2Fcovers%2FZ1049.jpg?alt=media&token=abc';
+  const built = buildLoopbackNextImageUrl(jpgUrl, 256, 75, 8080);
+  assert.equal(
+    built,
+    `http://127.0.0.1:8080/_next/image?url=${encodeURIComponent(jpgUrl)}&w=256&q=75`
+  );
+  assert.equal(
+    buildLoopbackNextImageUrl('https://evil.example.com/x.jpg', 256, 75, 8080),
+    null
+  );
+  assert.equal(
+    buildLoopbackNextImageUrl('http://169.254.169.254/latest/meta-data', 256, 75, 8080),
+    null
+  );
+});
+
+test('root home pagination emits clean canonicals, hrefs, middleware 301 for /?page=1, and strict page validation', async () => {
+  assert.equal(buildPaginationHref('/', 1), '/');
+  assert.equal(buildPaginationHref('/', 2), '/?page=2');
+  assert.equal(buildPaginationHref('/', 20), '/?page=20');
+
+  assert.equal(buildCanonicalAlternates('/').canonical, 'https://exam-dash.com');
+  assert.equal(
+    buildCanonicalAlternates('/?page=2').canonical,
+    'https://exam-dash.com/?page=2'
+  );
+
+  assert.deepEqual(parseStrictPageParam(undefined), { kind: 'ok', page: 1 });
+  assert.deepEqual(parseStrictPageParam('1'), { kind: 'redirect_page_1' });
+  assert.deepEqual(parseStrictPageParam('2'), { kind: 'ok', page: 2 });
+  assert.deepEqual(parseStrictPageParam('0'), { kind: 'invalid' });
+  assert.deepEqual(parseStrictPageParam('-3'), { kind: 'invalid' });
+  assert.deepEqual(parseStrictPageParam('abc'), { kind: 'invalid' });
+
+  assert.deepEqual(buildVisiblePageNumbers(1, 20), [1, 2, 3, 'ellipsis-end', 20]);
+  assert.deepEqual(buildVisiblePageNumbers(2, 20), [1, 2, 3, 'ellipsis-end', 20]);
+  assert.deepEqual(buildVisiblePageNumbers(5, 20), [
+    1,
+    'ellipsis-start',
+    4,
+    5,
+    6,
+    'ellipsis-end',
+    20,
+  ]);
+
+  const page1Req = new NextRequest('https://exam-dash.com/?page=1');
+  const page1Res = await middleware(page1Req);
+  assert.equal(page1Res.status, 301);
+  assert.equal(page1Res.headers.get('location'), 'https://exam-dash.com/');
+});
+

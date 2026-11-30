@@ -58,18 +58,18 @@ interface CollectionValidityRule {
 
 const VALIDITY_RULES: Record<CollectionName, CollectionValidityRule> = {
   ExamPackDocument: {
-    shortMonths: 1,
-    shortLabel: '1 Month',
-    shortCode: '1M',
+    shortMonths: 2,
+    shortLabel: '2 Months',
+    shortCode: '2M',
     shortDiscountPct: 50,
     longMonths: 6,
     longLabel: '6 Months',
     longCode: '6M',
   },
   books: {
-    shortMonths: 3,
-    shortLabel: '3 Months',
-    shortCode: '3M',
+    shortMonths: 4,
+    shortLabel: '4 Months',
+    shortCode: '4M',
     shortDiscountPct: 40,
     longMonths: 24,
     longLabel: '2 Years',

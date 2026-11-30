@@ -51,9 +51,11 @@ test('Dirty Dozen: Completed purchases enforce validity bounds, expiry-gated ren
   assert.match(rules, /\^pay_\[a-zA-Z0-9\]\+\$/);
   assert.match(rules, /function\s+isValidPurchaseExpiryWindow\(data\)/);
   assert.match(rules, /function\s+isPurchaseExpired\(docData\)/);
-  assert.match(rules, /data\.validityMonths\s*==\s*1/);
+  assert.match(rules, /data\.validityMonths\s*==\s*2/);
+  assert.match(rules, /duration\.value\(65,\s*'d'\)/);
   assert.match(rules, /data\.validityMonths\s*==\s*6/);
-  assert.match(rules, /data\.validityMonths\s*==\s*3/);
+  assert.match(rules, /data\.validityMonths\s*==\s*4/);
+  assert.match(rules, /duration\.value\(127,\s*'d'\)/);
   assert.match(rules, /data\.validityMonths\s*==\s*24/);
   assert.match(rules, /allow\s+update:\s*if\s*\([\s\S]*isPurchaseExpired\(existing\(\)\)/);
   assert.match(rules, /allow\s+delete:\s*if[\s\S]*isPurchaseExpired\(existing\(\)\)/);

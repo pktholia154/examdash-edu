@@ -15,6 +15,7 @@ import {
   buildCanonicalAlternates,
   buildSiteOgUrl,
   getCanonicalOrigin,
+  inferImageMimeType,
   serializeSafeJsonLd,
 } from '../../../lib/seo/schema';
 import {
@@ -23,6 +24,10 @@ import {
   getCachedLiveBooksPage,
   getCachedLiveExamsPage,
 } from '../../../server/cache/catalog-cache';
+import {
+  scheduleHeroImagePrewarm,
+  scheduleRelatedThumbnailsPrewarm,
+} from '../../../server/cache/image-prewarm';
 
 export const dynamicParams = true;
 export const revalidate = 60;
@@ -31,7 +36,13 @@ export async function generateStaticParams() {
   return [];
 }
 
-const loadBookBySlug = cache(async (slug: string) => getCachedBookBySlug(slug));
+const loadBookBySlug = cache(async (slug: string) => {
+  const lookup = await getCachedBookBySlug(slug);
+  if (lookup.status === 'ok' && lookup.data.imageUrl) {
+    scheduleHeroImagePrewarm(lookup.data.imageUrl, [256, 128]);
+  }
+  return lookup;
+});
 
 export async function generateMetadata({
   params,
@@ -51,6 +62,7 @@ export async function generateMetadata({
   const canonicalUrl = `${origin}/books/${encodedSlug}`;
   const coverUrl = book.imageUrl || buildSiteOgUrl();
   const coverAlt = book.imageMeta?.alt || `${book.title} book cover`;
+  const coverMimeType = inferImageMimeType(coverUrl);
 
   const description =
     book.seoDescription ||
@@ -81,7 +93,7 @@ export async function generateMetadata({
         {
           url: coverUrl,
           alt: coverAlt,
-          type: 'image/png',
+          ...(coverMimeType ? { type: coverMimeType } : {}),
         },
       ],
     },
@@ -118,8 +130,15 @@ export default async function BookDetailPage({
   params: Promise<{ urlSlug: string }>;
 }) {
   const { urlSlug } = await params;
-  const [lookup, booksSample, examsSample] = await Promise.all([
-    loadBookBySlug(urlSlug),
+  // React-cached from generateMetadata() (0ms hit), enabling parallel reviewSummary + related fetches
+  const lookup = await loadBookBySlug(urlSlug);
+
+  if (lookup.status !== 'ok') {
+    notFound();
+  }
+
+  const book = lookup.data;
+  const [booksSample, examsSample, reviewSummary] = await Promise.all([
     getCachedLiveBooksPage({ limit: 5, offset: 0 }).catch(() => ({
       items: [],
       hasMore: false,
@@ -130,14 +149,9 @@ export default async function BookDetailPage({
       hasMore: false,
       nextOffset: 0,
     })),
+    getCachedItemReviewsSummary('books', book.id),
   ]);
 
-  if (lookup.status !== 'ok') {
-    notFound();
-  }
-
-  const book = lookup.data;
-  const reviewSummary = await getCachedItemReviewsSummary('books', book.id);
   const jsonLd = serializeSafeJsonLd(buildBookDetailJsonLd(book, reviewSummary));
 
   // Up to 6 cross-taxonomy related <a href> links using bounded card reads (O(1) Firestore FinOps)
@@ -145,6 +159,11 @@ export default async function BookDetailPage({
     .filter((b) => b.urlSlug !== book.urlSlug)
     .slice(0, 4);
   const relatedExams = examsSample.items.slice(0, 2);
+
+  scheduleRelatedThumbnailsPrewarm([
+    ...siblingBooks.map((b) => b.imageUrl),
+    ...relatedExams.map((e) => e.imageUrl),
+  ]);
 
   return (
     <div className="ed-container pt-8 sm:pt-10 max-md:pt-4 pb-24 max-md:pb-4 lg:pb-10">

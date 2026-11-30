@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { notFound, permanentRedirect } from 'next/navigation';
 import React from 'react';
 import {
   getCachedLiveBooksPage,
@@ -7,8 +8,13 @@ import {
   getCachedPublishedReviewAggregates,
 } from '../server/cache/catalog-cache';
 import type { CatalogPageResult } from '../server/repositories/catalog-repository';
+import { parseStrictPageParam } from '../lib/catalog/facets';
 import { buildReviewTargetKey } from '../lib/reviews/validation';
-import { buildCanonicalAlternates } from '../lib/seo/schema';
+import {
+  buildCanonicalAlternates,
+  buildSiteOgUrl,
+  getCanonicalOrigin,
+} from '../lib/seo/schema';
 import {
   toCatalogCardDTO,
   type PublicBookDTO,
@@ -20,6 +26,7 @@ import { InstallAppCallout } from '../features/pwa/install-banner';
 import { KpiStrip } from '../features/catalog/kpi-strip';
 import { BookCarouselSection } from '../features/catalog/book-carousel';
 import { CatalogSection } from '../features/catalog/catalog-section';
+import { ServerPagination } from '../components/ui/server-pagination';
 import { ErrorState } from '../components/ui/state-blocks';
 import { HomeComplianceSection } from '../components/legal/home-compliance-section';
 import {
@@ -29,19 +36,112 @@ import {
 
 export const revalidate = 60;
 
-export const metadata: Metadata = {
-  alternates: buildCanonicalAlternates('/', { includeRssFeed: true }),
-};
-
 const HOME_LIST_LIMIT = 5;
 const HOME_CAROUSEL_LIMIT = 16;
 
-export default async function HomePage() {
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  const pageParse = parseStrictPageParam(sp.page);
+
+  if (pageParse.kind === 'invalid') {
+    notFound();
+  }
+  if (pageParse.kind === 'redirect_page_1') {
+    permanentRedirect('/');
+  }
+
+  const pageNum = pageParse.page;
+  if (pageNum > 1) {
+    const totalCount = await getCachedLiveCollectionCount('books').catch(
+      () => null
+    );
+    if (
+      typeof totalCount === 'number' &&
+      (pageNum - 1) * HOME_LIST_LIMIT >= totalCount
+    ) {
+      notFound();
+    }
+
+    const pagePath = `/?page=${pageNum}`;
+    const pageUrl = `${getCanonicalOrigin()}${pagePath}`;
+    const pageTitle = `Books & Question Banks — Page ${pageNum} | ExamDash`;
+    const pageDescription = `Browse page ${pageNum} of verified digital books, question banks, and study guides on ExamDash.`;
+
+    return {
+      // Setting metadataBase: null preserves `?page=N` on root `/` alternates
+      // (Next.js otherwise strips query strings when URL.pathname === '/').
+      metadataBase: null,
+      title: { absolute: pageTitle },
+      description: pageDescription,
+      alternates: buildCanonicalAlternates(pagePath, {
+        includeRssFeed: true,
+      }),
+      openGraph: {
+        title: pageTitle,
+        description: pageDescription,
+        url: pageUrl,
+        siteName: 'ExamDash',
+        type: 'website',
+        images: [
+          {
+            url: buildSiteOgUrl(),
+            width: 512,
+            height: 512,
+            alt: 'ExamDash — Verified Books, Question Banks & Mock Exam Packs',
+            type: 'image/png',
+          },
+        ],
+      },
+      twitter: {
+        card: 'summary',
+        title: pageTitle,
+        description: pageDescription,
+        images: [buildSiteOgUrl()],
+      },
+      robots: {
+        index: true,
+        follow: true,
+      },
+    };
+  }
+
+  return {
+    alternates: buildCanonicalAlternates('/', { includeRssFeed: true }),
+  };
+}
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const pageParse = parseStrictPageParam(sp.page);
+
+  if (pageParse.kind === 'invalid') {
+    notFound();
+  }
+  if (pageParse.kind === 'redirect_page_1') {
+    permanentRedirect('/');
+  }
+
+  const pageNum = pageParse.page;
+  const booksOffset = (pageNum - 1) * HOME_LIST_LIMIT;
+
   let fetchError: string | null = null;
-  let booksPage: CatalogPageResult<PublicBookDTO> = {
+  let carouselBooksPage: CatalogPageResult<PublicBookDTO> = {
     items: [],
     hasMore: false,
     nextOffset: 0,
+  };
+  let pagedBooksResult: CatalogPageResult<PublicBookDTO> = {
+    items: [],
+    hasMore: false,
+    nextOffset: booksOffset,
   };
   let examsPage: CatalogPageResult<PublicExamDTO> = {
     items: [],
@@ -53,56 +153,101 @@ export default async function HomePage() {
   let reviewAggregates = new Map<string, ReviewAggregateBadge>();
 
   try {
-    [booksPage, examsPage, booksTotalCount, examsTotalCount] =
-      await Promise.all([
-        getCachedLiveBooksPage({ limit: HOME_CAROUSEL_LIMIT, offset: 0 }),
-        getCachedLiveExamsPage({ limit: HOME_LIST_LIMIT, offset: 0 }),
-        getCachedLiveCollectionCount('books'),
-        getCachedLiveCollectionCount('ExamPackDocument'),
-      ]);
+    if (pageNum === 1) {
+      [carouselBooksPage, examsPage, booksTotalCount, examsTotalCount] =
+        await Promise.all([
+          getCachedLiveBooksPage({ limit: HOME_CAROUSEL_LIMIT, offset: 0 }),
+          getCachedLiveExamsPage({ limit: HOME_LIST_LIMIT, offset: 0 }),
+          getCachedLiveCollectionCount('books'),
+          getCachedLiveCollectionCount('ExamPackDocument'),
+        ]);
+      pagedBooksResult = {
+        items: carouselBooksPage.items.slice(0, HOME_LIST_LIMIT),
+        hasMore:
+          carouselBooksPage.items.length > HOME_LIST_LIMIT ||
+          carouselBooksPage.hasMore,
+        nextOffset: Math.min(HOME_LIST_LIMIT, carouselBooksPage.items.length),
+      };
+    } else {
+      [pagedBooksResult, examsPage, booksTotalCount, examsTotalCount] =
+        await Promise.all([
+          getCachedLiveBooksPage({ limit: HOME_LIST_LIMIT, offset: booksOffset }),
+          getCachedLiveExamsPage({ limit: HOME_LIST_LIMIT, offset: 0 }),
+          getCachedLiveCollectionCount('books'),
+          getCachedLiveCollectionCount('ExamPackDocument'),
+        ]);
+    }
+
+    if (pageNum > 1 && pagedBooksResult.items.length === 0) {
+      notFound();
+    }
 
     const visibleKeys = [
-      ...booksPage.items.map((b) => buildReviewTargetKey('books', b.id)),
+      ...carouselBooksPage.items.map((b) => buildReviewTargetKey('books', b.id)),
+      ...pagedBooksResult.items.map((b) => buildReviewTargetKey('books', b.id)),
       ...examsPage.items.map((e) =>
         buildReviewTargetKey('ExamPackDocument', e.id)
       ),
     ];
     reviewAggregates = await getCachedPublishedReviewAggregates(visibleKeys);
   } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'digest' in error &&
+      typeof (error as { digest?: unknown }).digest === 'string' &&
+      ((error as { digest: string }).digest.startsWith('NEXT_HTTP_ERROR_FALLBACK') ||
+        (error as { digest: string }).digest.startsWith('NEXT_NOT_FOUND'))
+    ) {
+      throw error;
+    }
     fetchError =
       error instanceof Error
         ? error.message
         : 'Unable to reach Firestore catalog.';
   }
 
-  const books = booksPage.items;
   const exams = examsPage.items;
 
   const displayBookCount =
     booksTotalCount !== null
-      ? Math.max(books.length, booksTotalCount)
-      : books.length;
+      ? Math.max(
+          booksOffset + pagedBooksResult.items.length,
+          carouselBooksPage.items.length,
+          booksTotalCount
+        )
+      : booksOffset + pagedBooksResult.items.length;
   const displayExamCount =
     examsTotalCount !== null
       ? Math.max(exams.length, examsTotalCount)
       : exams.length;
 
-  const allSlimBooks = books.map((b) =>
+  const allCarouselSlimBooks = carouselBooksPage.items.map((b) =>
     toCatalogCardDTO(b, reviewAggregates.get(buildReviewTargetKey('books', b.id)))
   );
-  const latestCarouselBooks = buildLatestBooksShelf(
-    allSlimBooks,
-    HOME_CAROUSEL_LIMIT
-  );
-  const bestsellerCarouselBooks = buildBestsellerBooksShelf(
-    allSlimBooks,
-    HOME_CAROUSEL_LIMIT
+  const latestCarouselBooks =
+    pageNum === 1
+      ? buildLatestBooksShelf(allCarouselSlimBooks, HOME_CAROUSEL_LIMIT)
+      : [];
+  const bestsellerCarouselBooks =
+    pageNum === 1
+      ? buildBestsellerBooksShelf(allCarouselSlimBooks, HOME_CAROUSEL_LIMIT)
+      : [];
+
+  const slimBooksList = pagedBooksResult.items.map((b) =>
+    toCatalogCardDTO(b, reviewAggregates.get(buildReviewTargetKey('books', b.id)))
   );
 
-  const slimBooksList = allSlimBooks.slice(0, HOME_LIST_LIMIT);
-  const booksListHasMore =
-    allSlimBooks.length > HOME_LIST_LIMIT || booksPage.hasMore;
-  const booksListNextOffset = Math.min(HOME_LIST_LIMIT, allSlimBooks.length);
+  const booksRangeStart = slimBooksList.length > 0 ? booksOffset + 1 : 0;
+  const booksRangeEnd = booksOffset + slimBooksList.length;
+  const totalBookPages = Math.max(
+    1,
+    Math.ceil(displayBookCount / HOME_LIST_LIMIT)
+  );
+  const booksPaginationSummary =
+    slimBooksList.length > 0
+      ? `Showing ${booksRangeStart}–${booksRangeEnd} of ${displayBookCount} · Page ${pageNum} of ${totalBookPages}`
+      : undefined;
 
   const slimExams = exams.map((e) =>
     toCatalogCardDTO(
@@ -114,7 +259,9 @@ export default async function HomePage() {
   return (
     <>
       <h1 className="sr-only">
-        ExamDash — Verified Books, Question Banks &amp; Full-Length Mock Exam Packs
+        {pageNum > 1
+          ? `ExamDash — Verified Books & Question Banks (Page ${pageNum})`
+          : 'ExamDash — Verified Books, Question Banks & Full-Length Mock Exam Packs'}
       </h1>
 
       <div className="ed-container pt-6 sm:pt-7 max-md:pt-3.5">
@@ -125,7 +272,7 @@ export default async function HomePage() {
         <InstallAppCallout variant="home" className="mt-3.5 max-md:mt-3" />
       </div>
 
-      <KpiStrip />
+      {pageNum === 1 && <KpiStrip />}
 
       {fetchError ? (
         <div className="ed-container py-10">
@@ -166,8 +313,14 @@ export default async function HomePage() {
           )}
 
           <CatalogSection
+            key={`home-books-page-${pageNum}`}
             id="books-catalog"
             heading="Books & Question Banks"
+            subheading={
+              pageNum > 1
+                ? `Page ${pageNum} of ${totalBookPages}`
+                : undefined
+            }
             storageKey="home-books"
             items={slimBooksList}
             viewAllHref="/books"
@@ -175,10 +328,20 @@ export default async function HomePage() {
             showFilters={false}
             collectionName="books"
             pageSize={HOME_LIST_LIMIT}
-            initialHasMore={booksListHasMore}
-            initialNextOffset={booksListNextOffset}
+            initialHasMore={false}
             totalCount={booksTotalCount !== null ? displayBookCount : undefined}
-            loadMoreLabel="Load More Books"
+            footerSlot={
+              <ServerPagination
+                basePath="/"
+                currentPage={pageNum}
+                pageSize={HOME_LIST_LIMIT}
+                hasMore={pagedBooksResult.hasMore}
+                totalCount={displayBookCount}
+                ariaLabel="Books & Question Banks pagination"
+                className="!px-0 !max-w-none mt-6 pt-0 pb-0"
+                summaryText={booksPaginationSummary}
+              />
+            }
           />
 
           <div className="ed-container">

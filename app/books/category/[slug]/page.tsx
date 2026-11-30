@@ -23,6 +23,7 @@ import {
   buildSiteOgUrl,
   getCanonicalOrigin,
   hasFacetFilterParams,
+  inferImageMimeType,
   serializeSafeJsonLd,
 } from '../../../../lib/seo/schema';
 import {
@@ -156,7 +157,7 @@ export async function generateMetadata({
         {
           url: ogImg,
           alt: `${category.title} Books on ExamDash`,
-          type: 'image/png',
+          ...(inferImageMimeType(ogImg) ? { type: inferImageMimeType(ogImg) } : {}),
         },
       ],
     },

@@ -3,7 +3,7 @@ import type {
   SitemapCatalogEntry,
   SitemapCategoryEntry,
 } from '../../server/repositories/catalog-repository';
-import { getCanonicalOrigin } from './schema';
+import { getCanonicalOrigin, inferImageMimeType } from './schema';
 
 /**
  * Deterministic batch size per sitemap shard:
@@ -443,7 +443,9 @@ export function buildCatalogRssFeedXml(params: {
       <category>${escapeXml(item.type)}</category>
       <description>${escapeXml(summary)}</description>${
         coverUrl
-          ? `\n      <enclosure url="${escapeXml(coverUrl)}" type="image/png" length="0" />`
+          ? `\n      <enclosure url="${escapeXml(coverUrl)}" type="${escapeXml(
+              inferImageMimeType(coverUrl, 'image/jpeg') || 'image/jpeg'
+            )}" length="0" />`
           : ''
       }
     </item>`;

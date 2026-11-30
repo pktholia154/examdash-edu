@@ -109,8 +109,8 @@ service cloud.firestore {
     function isValidValidityMonthsForCollection(collectionName, months) {
       return months is int
         && (
-          (collectionName == 'ExamPackDocument' && (months == 1 || months == 6))
-          || (collectionName == 'books' && (months == 3 || months == 24))
+          (collectionName == 'ExamPackDocument' && (months == 2 || months == 6))
+          || (collectionName == 'books' && (months == 4 || months == 24))
         );
     }
 
@@ -122,9 +122,9 @@ service cloud.firestore {
           && 'validityMonths' in data
           && data.validityMonths is int
           && (
-            (data.collectionName == 'ExamPackDocument' && data.validityMonths == 1 && data.expiresAt <= data.createdAt + duration.value(33, 'd'))
+            (data.collectionName == 'ExamPackDocument' && data.validityMonths == 2 && data.expiresAt <= data.createdAt + duration.value(65, 'd'))
             || (data.collectionName == 'ExamPackDocument' && data.validityMonths == 6 && data.expiresAt <= data.createdAt + duration.value(188, 'd'))
-            || (data.collectionName == 'books' && data.validityMonths == 3 && data.expiresAt <= data.createdAt + duration.value(95, 'd'))
+            || (data.collectionName == 'books' && data.validityMonths == 4 && data.expiresAt <= data.createdAt + duration.value(127, 'd'))
             || (data.collectionName == 'books' && data.validityMonths == 24 && data.expiresAt <= data.createdAt + duration.value(735, 'd'))
           )
         );

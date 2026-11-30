@@ -51,21 +51,21 @@ test('parseBookFacetParams normalizes type, language, price, and sort while igno
   assert.equal(hasActiveBookFacets(defaultsOnly), false);
 });
 
-test('classifyBookPriceBucket aligns 1:1 with 3-month discounted display price (40% off)', () => {
+test('classifyBookPriceBucket aligns 1:1 with 4-month discounted display price (40% off)', () => {
   // Free book (0 -> ₹0)
   assert.equal(classifyBookPriceBucket(0), 'free');
   assert.equal(matchesBookPriceBucket(0, 'free'), true);
 
-  // buyPrice 200 -> discounted 3M payable ₹120 -> under-150
+  // buyPrice 200 -> discounted 4M payable ₹120 -> under-150
   assert.equal(classifyBookPriceBucket(200), 'under-150');
   assert.equal(matchesBookPriceBucket(200, 'under-150'), true);
   assert.equal(matchesBookPriceBucket(200, '150-300'), false);
 
-  // buyPrice 400 -> discounted 3M payable ₹240 -> 150-300
+  // buyPrice 400 -> discounted 4M payable ₹240 -> 150-300
   assert.equal(classifyBookPriceBucket(400), '150-300');
   assert.equal(matchesBookPriceBucket(400, '150-300'), true);
 
-  // buyPrice 600 -> discounted 3M payable ₹360 -> above-300
+  // buyPrice 600 -> discounted 4M payable ₹360 -> above-300
   assert.equal(classifyBookPriceBucket(600), 'above-300');
   assert.equal(matchesBookPriceBucket(600, 'above-300'), true);
 });

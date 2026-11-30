@@ -432,6 +432,7 @@ export async function middleware(req: NextRequest) {
     }
 
     const isPaginatedHubPath =
+      pathname === '/' ||
       pathname === '/books' ||
       pathname === '/exams' ||
       /^\/books\/category\/[^/]+$/.test(pathname);
@@ -543,6 +544,6 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.webmanifest|wasm/|.*\\.(?:png|wasm)$|\\.well-known/).*)',
+    '/((?!_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.webmanifest|wasm/|.*\\.(?:png|jpe?g|webp|avif|gif|svg|ico|woff2|wasm)$|\\.well-known/).*)',
   ],
 };
