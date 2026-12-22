@@ -1,4 +1,5 @@
 import React from 'react';
+import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { FilteredPaginationButtons } from './filtered-pagination-buttons';
@@ -114,14 +115,15 @@ export function ServerPagination({
     >
       <div className="flex flex-wrap items-center justify-center gap-1.5">
         {hasPrev ? (
-          <a
+          <Link
             href={buildPaginationHref(basePath, currentPage - 1)}
+            prefetch={false}
             rel="prev"
             className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] transition-colors whitespace-nowrap shrink-0"
           >
             <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Previous</span>
-          </a>
+          </Link>
         ) : (
           <span
             aria-disabled="true"
@@ -147,9 +149,10 @@ export function ServerPagination({
 
           const isCurrent = token === currentPage;
           return (
-            <a
+            <Link
               key={`page-${token}`}
               href={buildPaginationHref(basePath, token)}
+              prefetch={false}
               aria-current={isCurrent ? 'page' : undefined}
               aria-label={`Page ${token}`}
               className={cn(
@@ -160,19 +163,20 @@ export function ServerPagination({
               )}
             >
               {token}
-            </a>
+            </Link>
           );
         })}
 
         {hasNext ? (
-          <a
+          <Link
             href={buildPaginationHref(basePath, currentPage + 1)}
+            prefetch={false}
             rel="next"
             className="inline-flex items-center justify-center gap-1 min-h-12 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
             <span>Next</span>
             <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-          </a>
+          </Link>
         ) : (
           <span
             aria-disabled="true"

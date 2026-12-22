@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { CategoryChipDTO } from '../../lib/types/catalog';
 import {
@@ -77,8 +78,9 @@ export function CategoryChipsBar({
           className="flex flex-wrap items-center gap-2 max-md:gap-1.5"
         >
           <li className="shrink-0">
-            <a
+            <Link
               href="/books"
+              prefetch={false}
               aria-current={!activeSlug ? 'page' : undefined}
               className={cn(
                 'inline-flex items-center justify-center min-h-12 px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0',
@@ -88,7 +90,7 @@ export function CategoryChipsBar({
               )}
             >
               All Books
-            </a>
+            </Link>
           </li>
 
           {categories.map((cat, idx) => {
@@ -103,8 +105,9 @@ export function CategoryChipsBar({
                   isOverflowChip && !expanded && !isActive && 'hidden'
                 )}
               >
-                <a
+                <Link
                   href={`/books/category/${encodeURIComponent(cat.slug)}`}
+                  prefetch={false}
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
                     'inline-flex items-center justify-center min-h-12 px-3.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0',
@@ -114,7 +117,7 @@ export function CategoryChipsBar({
                   )}
                 >
                   <span>{cat.title}</span>
-                </a>
+                </Link>
               </li>
             );
           })}

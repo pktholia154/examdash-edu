@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
 import { syncNativeSystemBars } from '../../lib/platform/capacitor-bridge';
@@ -90,8 +91,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     applyTheme(current === 'dark' ? 'light' : 'dark');
   }, [applyTheme]);
 
+  const contextValue = useMemo<ThemeContextValue>(
+    () => ({ theme, toggleTheme }),
+    [theme, toggleTheme]
+  );
+
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+    <ThemeContext.Provider value={contextValue}>
       {children}
     </ThemeContext.Provider>
   );

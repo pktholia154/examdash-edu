@@ -7,6 +7,7 @@ import {
   getCachedLiveExamsPage,
   getCachedPublishedReviewAggregates,
 } from '../server/cache/catalog-cache';
+import { scheduleCatalogThumbnailsPrewarm } from '../server/cache/image-prewarm';
 import type { CatalogPageResult } from '../server/repositories/catalog-repository';
 import { parseStrictPageParam } from '../lib/catalog/facets';
 import { buildReviewTargetKey } from '../lib/reviews/validation';
@@ -37,7 +38,7 @@ import {
 export const revalidate = 60;
 
 const HOME_LIST_LIMIT = 5;
-const HOME_CAROUSEL_LIMIT = 16;
+const HOME_CAROUSEL_LIMIT = 12;
 
 export async function generateMetadata({
   searchParams,
@@ -256,6 +257,17 @@ export default async function HomePage({
     )
   );
 
+  if (!fetchError) {
+    scheduleCatalogThumbnailsPrewarm(
+      [
+        ...latestCarouselBooks.slice(0, 6).map((b) => b.imageUrl),
+        ...slimBooksList.slice(0, 4).map((b) => b.imageUrl),
+      ],
+      [384, 192],
+      6
+    );
+  }
+
   return (
     <>
       <h1 className="sr-only">
@@ -291,7 +303,8 @@ export default async function HomePage({
               items={latestCarouselBooks}
               viewAllHref="/books"
               viewAllLabel="All Books"
-              prioritizeFirstCount={4}
+              eagerFirstCount={4}
+              immediateImageLimit={8}
             />
           )}
 
@@ -303,6 +316,7 @@ export default async function HomePage({
               items={bestsellerCarouselBooks}
               viewAllHref="/books"
               viewAllLabel="Explore All"
+              immediateImageLimit={6}
             />
           )}
 

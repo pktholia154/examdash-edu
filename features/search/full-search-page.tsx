@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, Search, X } from 'lucide-react';
 import { EmptyState } from '../../components/ui/state-blocks';
 import type { CatalogCardDTO } from '../../lib/types/catalog';
@@ -28,7 +27,6 @@ export function FullSearchPage({
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
-  const shouldReduceMotion = useReducedMotion();
 
   const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState<SearchScope>('all');
@@ -50,12 +48,18 @@ export function FullSearchPage({
 
   // Animate placeholder label while query is empty
   useEffect(() => {
-    if (shouldReduceMotion || query.length > 0) return;
+    if (query.length > 0) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setPromptIdx((prev) => (prev + 1) % ANIMATED_PLACEHOLDERS.length);
     }, 3200);
     return () => window.clearInterval(timer);
-  }, [query.length, shouldReduceMotion]);
+  }, [query.length]);
 
   const popularTags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -176,24 +180,12 @@ export function FullSearchPage({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 flex items-center overflow-hidden"
             >
-              {shouldReduceMotion ? (
-                <span className="truncate text-sm sm:text-base text-[var(--text-muted)]">
-                  {ANIMATED_PLACEHOLDERS[0]}
-                </span>
-              ) : (
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={promptIdx}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-                    className="truncate text-sm sm:text-base text-[var(--text-muted)]"
-                  >
-                    {ANIMATED_PLACEHOLDERS[promptIdx]}
-                  </motion.span>
-                </AnimatePresence>
-              )}
+              <span
+                key={promptIdx}
+                className="ed-prompt-enter truncate text-sm sm:text-base text-[var(--text-muted)]"
+              >
+                {ANIMATED_PLACEHOLDERS[promptIdx]}
+              </span>
             </div>
           )}
         </div>

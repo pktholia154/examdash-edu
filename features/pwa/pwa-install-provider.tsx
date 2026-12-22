@@ -267,13 +267,23 @@ function createPWAInstallerStore() {
 
     const bannerDismissed = readSessionFlag(SESSION_BANNER_DISMISSED);
 
-    // Register pass-through Service Worker for Chromium WebAPK & Desktop PWA installability
+    // Register pass-through Service Worker AFTER window.load so it never competes with
+    // initial JS hydration, image requests, or holds the browser URL-bar loading spinner.
     if (!isCapacitorNative() && 'serviceWorker' in window.navigator) {
-      window.navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
-        .catch(() => {
-          // Non-blocking if SW is restricted in private/sandboxed contexts
-        });
+      const registerSw = () => {
+        window.setTimeout(() => {
+          window.navigator.serviceWorker
+            .register('/sw.js', { scope: '/' })
+            .catch(() => {
+              // Non-blocking if SW is restricted in private/sandboxed contexts
+            });
+        }, 800);
+      };
+      if (document.readyState === 'complete') {
+        registerSw();
+      } else {
+        window.addEventListener('load', registerSw, { once: true });
+      }
     }
 
     const standaloneMql = window.matchMedia('(display-mode: standalone)');
@@ -417,9 +427,11 @@ function createPWAInstallerStore() {
   }
 
   return {
+    boot() {
+      bootIfNeeded();
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
-      bootIfNeeded();
       return () => {
         listeners.delete(listener);
       };
@@ -519,6 +531,11 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
 
   const [activeSheet, setActiveSheet] = useState<GuidedSheetMode>(null);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+
+  // Boot PWA listeners post-mount (never synchronously inside useSyncExternalStore.subscribe)
+  useEffect(() => {
+    pwaStore.boot();
+  }, []);
 
   // Clean ephemeral launch query params (?source=pwa, ?from=browser) post-mount per route
   useEffect(() => {

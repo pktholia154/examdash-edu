@@ -437,25 +437,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return set;
   }, [activePurchases]);
 
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      isAuthReady,
+      isRestoringSession,
+      isEntitlementsReady,
+      isSigningIn,
+      purchases: activePurchases,
+      ownedCompositeKeys,
+      ownedSlugs,
+      signInWithGoogle,
+      signOutUser,
+      deleteAccount,
+      mergeVerifiedPurchases,
+      refreshLibraryEntitlements,
+      getIdToken,
+    }),
+    [
+      user,
+      isAuthReady,
+      isRestoringSession,
+      isEntitlementsReady,
+      isSigningIn,
+      activePurchases,
+      ownedCompositeKeys,
+      ownedSlugs,
+      signInWithGoogle,
+      signOutUser,
+      deleteAccount,
+      mergeVerifiedPurchases,
+      refreshLibraryEntitlements,
+      getIdToken,
+    ]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthReady,
-        isRestoringSession,
-        isEntitlementsReady,
-        isSigningIn,
-        purchases: activePurchases,
-        ownedCompositeKeys,
-        ownedSlugs,
-        signInWithGoogle,
-        signOutUser,
-        deleteAccount,
-        mergeVerifiedPurchases,
-        refreshLibraryEntitlements,
-        getIdToken,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

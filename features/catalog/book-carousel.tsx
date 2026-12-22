@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Check,
   ChevronLeft,
@@ -30,14 +31,23 @@ export interface BookCarouselSectionProps {
   viewAllHref?: string;
   viewAllLabel?: string;
   prioritizeFirstCount?: number;
+  eagerFirstCount?: number;
+  immediateImageLimit?: number;
 }
 
 interface CarouselBookCardProps {
   item: CatalogCardDTO;
   priority?: boolean;
+  eager?: boolean;
+  deferImage?: boolean;
 }
 
-function CarouselBookCard({ item, priority = false }: CarouselBookCardProps) {
+const CarouselBookCard = React.memo(function CarouselBookCard({
+  item,
+  priority = false,
+  eager = false,
+  deferImage = false,
+}: CarouselBookCardProps) {
   const { ownedCompositeKeys } = useAuth();
   const { isInCart, addItem, openCart, claimFreeItem, isCheckingOut } =
     useCart();
@@ -88,8 +98,9 @@ function CarouselBookCard({ item, priority = false }: CarouselBookCardProps) {
     <article className="ed-carousel-item group/card flex flex-col">
       {/* 4:3 Portrait Book Cover with Top-Right Wishlist & Bottom-Right Action Controls */}
       <div className="relative w-full aspect-[3/4] transition-transform duration-150 ease-out group-hover/card:-translate-y-0.5">
-        <a
+        <Link
           href={detailHref}
+          prefetch={false}
           aria-label={`View ${item.title}`}
           className={cn(
             'block w-full h-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]',
@@ -106,9 +117,11 @@ function CarouselBookCard({ item, priority = false }: CarouselBookCardProps) {
             imageTitle={item.imageTitle}
             size="card"
             priority={priority}
+            eager={eager}
+            deferRender={deferImage}
             className="w-full h-full group-hover/card:border-[var(--border-strong)] transition-colors"
           />
-        </a>
+        </Link>
 
         {/* Top-Right Circular Wishlist Button */}
         <button
@@ -138,15 +151,16 @@ function CarouselBookCard({ item, priority = false }: CarouselBookCardProps) {
 
         {/* Bottom-Right Circular Owned / Cart / Claim Button */}
         {isOwned ? (
-          <a
+          <Link
             href={openSlotHref}
+            prefetch={false}
             rel="nofollow"
             aria-label={`Open ${item.title} in Library`}
             title="Owned — Open in Library"
             className="absolute bottom-1.5 right-1.5 z-10 w-6 h-6 sm:w-7 sm:h-7 rounded-full inline-flex items-center justify-center border border-[var(--status-success)] bg-[var(--status-success)] text-white hover:opacity-90 transition-opacity before:content-[''] before:absolute before:-inset-2"
           >
             <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" aria-hidden="true" />
-          </a>
+          </Link>
         ) : (
           <button
             type="button"
@@ -206,12 +220,13 @@ function CarouselBookCard({ item, priority = false }: CarouselBookCardProps) {
 
         {/* Book Title */}
         <h3 className="mt-0.5 text-xs sm:text-[13px] font-bold text-[var(--text-main)] leading-snug line-clamp-2 min-h-[2.6em]">
-          <a
+          <Link
             href={detailHref}
+            prefetch={false}
             className="hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)] rounded-xs"
           >
             {item.title}
-          </a>
+          </Link>
         </h3>
 
         {/* Primary Category / Author */}
@@ -243,7 +258,7 @@ function CarouselBookCard({ item, priority = false }: CarouselBookCardProps) {
       </div>
     </article>
   );
-}
+});
 
 export function BookCarouselSection({
   id,
@@ -253,12 +268,15 @@ export function BookCarouselSection({
   viewAllHref = '/books',
   viewAllLabel = 'All Books',
   prioritizeFirstCount = 0,
+  eagerFirstCount = 0,
+  immediateImageLimit = 8,
 }: BookCarouselSectionProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [scrollState, setScrollState] = useState({
     canPrev: false,
     canNext: false,
   });
+  const [offscreenImagesRevealed, setOffscreenImagesRevealed] = useState(false);
 
   const syncScrollState = useCallback(() => {
     const el = trackRef.current;
@@ -276,30 +294,70 @@ export function BookCarouselSection({
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return;
-    syncScrollState();
 
-    const onScroll = () => syncScrollState();
+    let rafId: number | null = null;
+    const scheduleSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncScrollState();
+      });
+    };
+
+    scheduleSync();
+
+    const onScroll = () => {
+      setOffscreenImagesRevealed(true);
+      scheduleSync();
+    };
     el.addEventListener('scroll', onScroll, { passive: true });
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => syncScrollState());
+      resizeObserver = new ResizeObserver(() => scheduleSync());
       resizeObserver.observe(el);
     } else {
-      window.addEventListener('resize', onScroll, { passive: true });
+      window.addEventListener('resize', scheduleSync, { passive: true });
     }
 
     return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
       el.removeEventListener('scroll', onScroll);
       if (resizeObserver) {
         resizeObserver.disconnect();
       } else {
-        window.removeEventListener('resize', onScroll);
+        window.removeEventListener('resize', scheduleSync);
       }
     };
   }, [syncScrollState, items.length]);
 
+  // Reveal off-screen horizontal carousel covers only after initial window.load completes
+  // (or immediately when the user scrolls/clicks arrows) so cold cover fetches never stall the URL-bar spinner.
+  useEffect(() => {
+    if (offscreenImagesRevealed || items.length <= immediateImageLimit) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const reveal = () => {
+      timer = setTimeout(() => {
+        setOffscreenImagesRevealed(true);
+      }, 150);
+    };
+
+    if (document.readyState === 'complete') {
+      reveal();
+    } else {
+      window.addEventListener('load', reveal, { once: true });
+    }
+
+    return () => {
+      window.removeEventListener('load', reveal);
+      if (timer) clearTimeout(timer);
+    };
+  }, [offscreenImagesRevealed, items.length, immediateImageLimit]);
+
   const scrollByPage = (direction: -1 | 1) => {
+    setOffscreenImagesRevealed(true);
     const el = trackRef.current;
     if (!el) return;
     const reducedMotion =
@@ -374,12 +432,13 @@ export function BookCarouselSection({
           )}
 
           {viewAllHref && viewAllLabel && (
-            <a
+            <Link
               href={viewAllHref}
+              prefetch={false}
               className="text-xs sm:text-sm font-semibold text-[var(--text-main)] hover:underline underline-offset-4 whitespace-nowrap shrink-0 max-md:min-h-[44px] max-md:-my-2 max-md:inline-flex max-md:items-center"
             >
               {viewAllLabel} →
-            </a>
+            </Link>
           )}
         </div>
       </div>
@@ -406,6 +465,8 @@ export function BookCarouselSection({
               key={`${id}-${item.collectionName}:${item.id}`}
               item={item}
               priority={idx < prioritizeFirstCount}
+              eager={idx < eagerFirstCount}
+              deferImage={!offscreenImagesRevealed && idx >= immediateImageLimit}
             />
           ))}
         </div>

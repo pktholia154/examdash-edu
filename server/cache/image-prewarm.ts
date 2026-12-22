@@ -220,3 +220,41 @@ export function scheduleRelatedThumbnailsPrewarm(
     // Safe outside request scope
   }
 }
+
+/**
+ * Warms up to `maxUrls` top visible catalog thumbnails sequentially in `.next/cache/images`
+ * via Next.js `after()` so Cloud Run keeps `.next/cache/images` warm without blocking SSR TTFB
+ * or saturating the 2-vCPU container with parallel sharp encodes.
+ */
+export function scheduleCatalogThumbnailsPrewarm(
+  imageUrls: readonly (string | undefined | null)[],
+  widths: readonly number[] = [384, 192],
+  maxUrls = 6
+): void {
+  if (process.env.NODE_ENV !== 'production') return;
+  if (widths.length === 0 || maxUrls <= 0) return;
+
+  const uniqueUrls = Array.from(
+    new Set(
+      imageUrls
+        .map((u) => (u || '').trim())
+        .filter((u) => isAllowedPrewarmImageSource(u))
+    )
+  ).slice(0, maxUrls);
+
+  if (uniqueUrls.length === 0) return;
+
+  const task = async () => {
+    for (const width of widths) {
+      for (const url of uniqueUrls) {
+        await warmSingleWidth(url, width, 75);
+      }
+    }
+  };
+
+  try {
+    after(task);
+  } catch {
+    // Safe outside request scope
+  }
+}

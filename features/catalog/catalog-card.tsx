@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import {
   Check,
   ExternalLink,
@@ -31,7 +32,9 @@ export interface CatalogCardProps {
   viewMode?: ViewMode;
 }
 
-export function CatalogCard({ item }: CatalogCardProps) {
+export const CatalogCard = React.memo(function CatalogCard({
+  item,
+}: CatalogCardProps) {
   const { ownedCompositeKeys } = useAuth();
   const { isInCart, addItem, openCart, claimFreeItem, isCheckingOut } = useCart();
   const { isWishlisted, toggleWishlist } = useWishlist();
@@ -103,8 +106,9 @@ export function CatalogCard({ item }: CatalogCardProps) {
     <article className="flex flex-row items-center gap-3.5 sm:gap-4 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 sm:p-4 hover:border-[var(--border-strong)] transition-colors max-md:items-start max-md:gap-3 max-md:p-2.5">
       {/* Left 4:3 Portrait Thumbnail with Bottom-Left Wishlist & Bottom-Right Cart Circular Icons */}
       <div className="relative shrink-0 w-[84px] h-[112px] md:w-[90px] md:h-[120px]">
-        <a
+        <Link
           href={detailHref}
+          prefetch={false}
           aria-label={`View ${item.title}`}
           className={cn(
             'block w-full h-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]',
@@ -123,7 +127,7 @@ export function CatalogCard({ item }: CatalogCardProps) {
             size="list"
             className="w-full h-full"
           />
-        </a>
+        </Link>
 
         {/* Bottom-Left Circular Wishlist Icon */}
         <button
@@ -153,15 +157,16 @@ export function CatalogCard({ item }: CatalogCardProps) {
 
         {/* Bottom-Right Circular Add to Cart / Claim / Open Icon */}
         {isOwned ? (
-          <a
+          <Link
             href={openSlotHref}
+            prefetch={false}
             rel="nofollow"
             aria-label={`Open ${item.title} in Library`}
             title="Open in Library"
             className="absolute bottom-1.5 right-1.5 z-10 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center border border-[var(--status-success)] bg-[var(--status-success)] text-white hover:opacity-90 transition-opacity before:content-[''] before:absolute before:-inset-1.5"
           >
             <ExternalLink className="w-[13px] h-[13px] shrink-0" aria-hidden="true" />
-          </a>
+          </Link>
         ) : (
           <button
             type="button"
@@ -204,12 +209,13 @@ export function CatalogCard({ item }: CatalogCardProps) {
       <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm sm:text-base font-bold text-[var(--text-main)] leading-snug line-clamp-2">
-            <a
+            <Link
               href={detailHref}
+              prefetch={false}
               className="hover:underline underline-offset-4"
             >
               {item.title}
-            </a>
+            </Link>
           </h3>
 
           {/* Unboxed Clean Metadata (Zero-Pill Discipline) */}
@@ -272,17 +278,18 @@ export function CatalogCard({ item }: CatalogCardProps) {
               </span>
             )}
             {isOwned && (
-              <a
+              <Link
                 href={openSlotHref}
+                prefetch={false}
                 rel="nofollow"
                 className="text-xs font-semibold text-[var(--status-success)] hover:underline underline-offset-4 whitespace-nowrap max-md:min-h-[44px] max-md:inline-flex max-md:items-center"
               >
                 Open →
-              </a>
+              </Link>
             )}
           </div>
         </div>
       </div>
     </article>
   );
-}
+});

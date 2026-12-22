@@ -36,6 +36,7 @@ import {
   getCachedLiveCategoryChips,
   getCachedPublishedReviewAggregates,
 } from '../../server/cache/catalog-cache';
+import { scheduleCatalogThumbnailsPrewarm } from '../../server/cache/image-prewarm';
 
 const loadFilteredBooksHub = cache(
   async (page: number, filters: BookFacetFilters) =>
@@ -215,6 +216,14 @@ export default async function BooksCatalogPage({
   const pagedBooks = booksPage.items.map((b) =>
     toCatalogCardDTO(b, reviewAggregates.get(buildReviewTargetKey('books', b.id)))
   );
+
+  if (!fetchError && pagedBooks.length > 0) {
+    scheduleCatalogThumbnailsPrewarm(
+      pagedBooks.slice(0, 4).map((b) => b.imageUrl),
+      [192, 96],
+      4
+    );
+  }
 
   const hubJsonLd = serializeSafeJsonLd(
     buildCollectionHubJsonLd({

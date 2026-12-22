@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { ArrowUpDown, ChevronDown, Loader2, RotateCcw } from 'lucide-react';
 import type {
   CatalogCardDTO,
@@ -234,12 +235,13 @@ export function CatalogSection({
 
         {viewAllHref && viewAllLabel && (
           <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <a
+            <Link
               href={viewAllHref}
+              prefetch={false}
               className="text-sm font-semibold text-[var(--text-main)] hover:underline underline-offset-4 whitespace-nowrap shrink-0 max-md:min-h-[44px] max-sm:-my-2 max-md:inline-flex max-md:items-center"
             >
               {viewAllLabel} →
-            </a>
+            </Link>
           </div>
         )}
       </div>

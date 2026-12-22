@@ -2212,17 +2212,21 @@ interface BookManifestIndexRow {
   categorySlug?: string;
 }
 
-const MANIFEST_MEMORY_TTL_MS = 30_000;
+const MANIFEST_MEMORY_TTL_MS = 60_000;
 
 let liveBooksManifestCache: {
   expiresAtMs: number;
   rows: BookManifestIndexRow[];
 } | null = null;
 
+let inflightBooksManifestPromise: Promise<BookManifestIndexRow[]> | null = null;
+
 let categoryChipsMemoryCache: {
   expiresAtMs: number;
   chips: CategoryChipDTO[];
 } | null = null;
+
+let inflightCategoryChipsPromise: Promise<CategoryChipDTO[]> | null = null;
 
 const categoryCountCache = new Map<
   string,
@@ -2378,132 +2382,149 @@ async function getLiveBooksIndexManifest(): Promise<{
     return { rows: liveBooksManifestCache.rows, wasWarm: true };
   }
 
-  const CURSOR_BATCH_LIMIT = 500;
-  const MAX_BATCHES = 40;
-  const seenDocIds = new Set<string>();
-  const rows: BookManifestIndexRow[] = [];
-  let cursorFullName: string | null = null;
-  let useNameOrder = true;
-
-  for (let batchIdx = 0; batchIdx < MAX_BATCHES; batchIdx++) {
-    const baseQuery: Record<string, unknown> = {
-      from: [{ collectionId: 'books' }],
-      select: {
-        fields: BOOK_MANIFEST_INDEX_FIELDS.map((fieldPath) => ({ fieldPath })),
-      },
-      where: {
-        fieldFilter: {
-          field: { fieldPath: 'isPublished' },
-          op: 'EQUAL',
-          value: { booleanValue: true },
-        },
-      },
-      limit: CURSOR_BATCH_LIMIT,
-    };
-
-    let docs: ParsedFirestoreDoc[] = [];
-    if (useNameOrder) {
-      try {
-        docs = await runDefaultFirestoreQuery({
-          ...baseQuery,
-          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
-          ...(cursorFullName
-            ? {
-                startAt: {
-                  values: [{ referenceValue: cursorFullName }],
-                  before: false,
-                },
-              }
-            : {}),
-        });
-      } catch {
-        useNameOrder = false;
-        docs = await runDefaultFirestoreQuery(baseQuery);
-      }
-    } else {
-      docs = await runDefaultFirestoreQuery(baseQuery);
-    }
-
-    if (docs.length === 0) break;
-
-    let added = 0;
-    for (const docSnap of docs) {
-      if (seenDocIds.has(docSnap.docId)) continue;
-      seenDocIds.add(docSnap.docId);
-      added += 1;
-
-      const raw = docSnap.data;
-      if (!isDocumentLive(raw, nowMs)) continue;
-
-      const createdMs = extractTimestampMs(raw.createdAt) ?? nowMs;
-      const publishMs = extractTimestampMs(raw.publishAt) ?? createdMs;
-      const updatedMs = extractTimestampMs(raw.updatedAt) ?? publishMs;
-      const buyPrice =
-        typeof raw.buyPrice === 'number' &&
-        Number.isFinite(raw.buyPrice) &&
-        raw.buyPrice >= 0
-          ? raw.buyPrice
-          : Number(raw.buyPrice) >= 0
-          ? Number(raw.buyPrice)
-          : 0;
-
-      const rawCategory =
-        typeof raw.category === 'string' && raw.category.trim()
-          ? raw.category.trim()
-          : undefined;
-      const rawCatSlug =
-        typeof raw.categorySlug === 'string' && raw.categorySlug.trim()
-          ? normalizeCategorySlugValue(raw.categorySlug, '')
-          : rawCategory
-          ? normalizeCategorySlugValue(rawCategory, '')
-          : undefined;
-
-      rows.push({
-        docId: docSnap.docId,
-        fullName: docSnap.fullName,
-        id:
-          typeof raw.id === 'string' && raw.id.trim()
-            ? raw.id.trim()
-            : docSnap.docId,
-        urlSlug:
-          typeof raw.urlSlug === 'string' && raw.urlSlug.trim()
-            ? raw.urlSlug.trim()
-            : docSnap.docId,
-        type:
-          typeof raw.type === 'string' && raw.type.trim()
-            ? raw.type.trim()
-            : 'Ebook',
-        language:
-          typeof raw.language === 'string' && raw.language.trim()
-            ? raw.language.trim()
-            : 'English',
-        buyPrice,
-        publishAtMs: publishMs,
-        updatedAtIso: safeTimestampToIso(updatedMs, publishMs),
-        ...(rawCategory ? { category: rawCategory } : {}),
-        ...(rawCatSlug ? { categorySlug: rawCatSlug } : {}),
-      });
-    }
-
-    cursorFullName = docs[docs.length - 1]?.fullName || null;
-    if (!useNameOrder || added === 0 || docs.length < CURSOR_BATCH_LIMIT) {
-      break;
-    }
+  if (inflightBooksManifestPromise) {
+    const rows = await inflightBooksManifestPromise;
+    return { rows, wasWarm: true };
   }
 
-  // Default canonical order: publishAt DESC, urlSlug ASC
-  rows.sort((a, b) => {
-    const diff = b.publishAtMs - a.publishAtMs;
-    if (diff !== 0) return diff;
-    return a.urlSlug.localeCompare(b.urlSlug);
-  });
+  const fetchPromise = (async (): Promise<BookManifestIndexRow[]> => {
+    const CURSOR_BATCH_LIMIT = 500;
+    const MAX_BATCHES = 40;
+    const seenDocIds = new Set<string>();
+    const rows: BookManifestIndexRow[] = [];
+    let cursorFullName: string | null = null;
+    let useNameOrder = true;
 
-  liveBooksManifestCache = {
-    expiresAtMs: Date.now() + MANIFEST_MEMORY_TTL_MS,
-    rows,
-  };
+    for (let batchIdx = 0; batchIdx < MAX_BATCHES; batchIdx++) {
+      const baseQuery: Record<string, unknown> = {
+        from: [{ collectionId: 'books' }],
+        select: {
+          fields: BOOK_MANIFEST_INDEX_FIELDS.map((fieldPath) => ({ fieldPath })),
+        },
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'isPublished' },
+            op: 'EQUAL',
+            value: { booleanValue: true },
+          },
+        },
+        limit: CURSOR_BATCH_LIMIT,
+      };
 
-  return { rows, wasWarm: false };
+      let docs: ParsedFirestoreDoc[] = [];
+      if (useNameOrder) {
+        try {
+          docs = await runDefaultFirestoreQuery({
+            ...baseQuery,
+            orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+            ...(cursorFullName
+              ? {
+                  startAt: {
+                    values: [{ referenceValue: cursorFullName }],
+                    before: false,
+                  },
+                }
+              : {}),
+          });
+        } catch {
+          useNameOrder = false;
+          docs = await runDefaultFirestoreQuery(baseQuery);
+        }
+      } else {
+        docs = await runDefaultFirestoreQuery(baseQuery);
+      }
+
+      if (docs.length === 0) break;
+
+      let added = 0;
+      for (const docSnap of docs) {
+        if (seenDocIds.has(docSnap.docId)) continue;
+        seenDocIds.add(docSnap.docId);
+        added += 1;
+
+        const raw = docSnap.data;
+        if (!isDocumentLive(raw, nowMs)) continue;
+
+        const createdMs = extractTimestampMs(raw.createdAt) ?? nowMs;
+        const publishMs = extractTimestampMs(raw.publishAt) ?? createdMs;
+        const updatedMs = extractTimestampMs(raw.updatedAt) ?? publishMs;
+        const buyPrice =
+          typeof raw.buyPrice === 'number' &&
+          Number.isFinite(raw.buyPrice) &&
+          raw.buyPrice >= 0
+            ? raw.buyPrice
+            : Number(raw.buyPrice) >= 0
+            ? Number(raw.buyPrice)
+            : 0;
+
+        const rawCategory =
+          typeof raw.category === 'string' && raw.category.trim()
+            ? raw.category.trim()
+            : undefined;
+        const rawCatSlug =
+          typeof raw.categorySlug === 'string' && raw.categorySlug.trim()
+            ? normalizeCategorySlugValue(raw.categorySlug, '')
+            : rawCategory
+            ? normalizeCategorySlugValue(rawCategory, '')
+            : undefined;
+
+        rows.push({
+          docId: docSnap.docId,
+          fullName: docSnap.fullName,
+          id:
+            typeof raw.id === 'string' && raw.id.trim()
+              ? raw.id.trim()
+              : docSnap.docId,
+          urlSlug:
+            typeof raw.urlSlug === 'string' && raw.urlSlug.trim()
+              ? raw.urlSlug.trim()
+              : docSnap.docId,
+          type:
+            typeof raw.type === 'string' && raw.type.trim()
+              ? raw.type.trim()
+              : 'Ebook',
+          language:
+            typeof raw.language === 'string' && raw.language.trim()
+              ? raw.language.trim()
+              : 'English',
+          buyPrice,
+          publishAtMs: publishMs,
+          updatedAtIso: safeTimestampToIso(updatedMs, publishMs),
+          ...(rawCategory ? { category: rawCategory } : {}),
+          ...(rawCatSlug ? { categorySlug: rawCatSlug } : {}),
+        });
+      }
+
+      cursorFullName = docs[docs.length - 1]?.fullName || null;
+      if (!useNameOrder || added === 0 || docs.length < CURSOR_BATCH_LIMIT) {
+        break;
+      }
+    }
+
+    // Default canonical order: publishAt DESC, urlSlug ASC
+    rows.sort((a, b) => {
+      const diff = b.publishAtMs - a.publishAtMs;
+      if (diff !== 0) return diff;
+      return a.urlSlug.localeCompare(b.urlSlug);
+    });
+
+    liveBooksManifestCache = {
+      expiresAtMs: Date.now() + MANIFEST_MEMORY_TTL_MS,
+      rows,
+    };
+
+    return rows;
+  })();
+
+  inflightBooksManifestPromise = fetchPromise;
+  try {
+    const rows = await fetchPromise;
+    return { rows, wasWarm: false };
+  } finally {
+    if (inflightBooksManifestPromise === fetchPromise) {
+      inflightBooksManifestPromise = null;
+    }
+  }
 }
 
 /**
@@ -2624,59 +2645,74 @@ export async function getLiveCategoryChips(): Promise<CategoryChipDTO[]> {
     return categoryChipsMemoryCache.chips;
   }
 
-  const [categoryDocs, manifestResult] = await Promise.all([
-    runDefaultFirestoreQuery({
-      from: [{ collectionId: 'category' }],
-      select: {
-        fields: CATEGORY_CHIP_FIELDS.map((fieldPath) => ({ fieldPath })),
-      },
-    }),
-    getLiveBooksIndexManifest(),
-  ]);
-
-  const countsBySlug = new Map<string, number>();
-  const latestBookIsoBySlug = new Map<string, string>();
-  for (const row of manifestResult.rows) {
-    if (!row.categorySlug) continue;
-    countsBySlug.set(row.categorySlug, (countsBySlug.get(row.categorySlug) ?? 0) + 1);
-    const prevIso = latestBookIsoBySlug.get(row.categorySlug);
-    if (!prevIso || row.updatedAtIso > prevIso) {
-      latestBookIsoBySlug.set(row.categorySlug, row.updatedAtIso);
-    }
+  if (inflightCategoryChipsPromise) {
+    return inflightCategoryChipsPromise;
   }
 
-  const chipsBySlug = new Map<string, CategoryChipDTO>();
-  for (const docSnap of categoryDocs) {
-    if (docSnap.data.isDeleted === true) continue;
-    const baseChip = mapCategoryToChipDTO(docSnap.docId, docSnap.data, 0);
-    const count = countsBySlug.get(baseChip.slug) ?? 0;
-    const latestBookIso = latestBookIsoBySlug.get(baseChip.slug);
-    const mergedUpdatedIso =
-      latestBookIso && latestBookIso > baseChip.updatedAtIso
-        ? latestBookIso
-        : baseChip.updatedAtIso;
+  const fetchPromise = (async (): Promise<CategoryChipDTO[]> => {
+    const [categoryDocs, manifestResult] = await Promise.all([
+      runDefaultFirestoreQuery({
+        from: [{ collectionId: 'category' }],
+        select: {
+          fields: CATEGORY_CHIP_FIELDS.map((fieldPath) => ({ fieldPath })),
+        },
+      }),
+      getLiveBooksIndexManifest(),
+    ]);
 
-    chipsBySlug.set(baseChip.slug, {
-      ...baseChip,
-      liveBookCount: count,
-      updatedAtIso: mergedUpdatedIso,
+    const countsBySlug = new Map<string, number>();
+    const latestBookIsoBySlug = new Map<string, string>();
+    for (const row of manifestResult.rows) {
+      if (!row.categorySlug) continue;
+      countsBySlug.set(row.categorySlug, (countsBySlug.get(row.categorySlug) ?? 0) + 1);
+      const prevIso = latestBookIsoBySlug.get(row.categorySlug);
+      if (!prevIso || row.updatedAtIso > prevIso) {
+        latestBookIsoBySlug.set(row.categorySlug, row.updatedAtIso);
+      }
+    }
+
+    const chipsBySlug = new Map<string, CategoryChipDTO>();
+    for (const docSnap of categoryDocs) {
+      if (docSnap.data.isDeleted === true) continue;
+      const baseChip = mapCategoryToChipDTO(docSnap.docId, docSnap.data, 0);
+      const count = countsBySlug.get(baseChip.slug) ?? 0;
+      const latestBookIso = latestBookIsoBySlug.get(baseChip.slug);
+      const mergedUpdatedIso =
+        latestBookIso && latestBookIso > baseChip.updatedAtIso
+          ? latestBookIso
+          : baseChip.updatedAtIso;
+
+      chipsBySlug.set(baseChip.slug, {
+        ...baseChip,
+        liveBookCount: count,
+        updatedAtIso: mergedUpdatedIso,
+      });
+    }
+
+    // Sort categories with the highest live book counts first, then alphabetically by title
+    const chips = Array.from(chipsBySlug.values()).sort((a, b) => {
+      if (b.liveBookCount !== a.liveBookCount) {
+        return b.liveBookCount - a.liveBookCount;
+      }
+      return a.title.localeCompare(b.title);
     });
-  }
 
-  // Sort categories with the highest live book counts first, then alphabetically by title
-  const chips = Array.from(chipsBySlug.values()).sort((a, b) => {
-    if (b.liveBookCount !== a.liveBookCount) {
-      return b.liveBookCount - a.liveBookCount;
+    categoryChipsMemoryCache = {
+      expiresAtMs: Date.now() + MANIFEST_MEMORY_TTL_MS,
+      chips,
+    };
+
+    return chips;
+  })();
+
+  inflightCategoryChipsPromise = fetchPromise;
+  try {
+    return await fetchPromise;
+  } finally {
+    if (inflightCategoryChipsPromise === fetchPromise) {
+      inflightCategoryChipsPromise = null;
     }
-    return a.title.localeCompare(b.title);
-  });
-
-  categoryChipsMemoryCache = {
-    expiresAtMs: Date.now() + MANIFEST_MEMORY_TTL_MS,
-    chips,
-  };
-
-  return chips;
+  }
 }
 
 /**

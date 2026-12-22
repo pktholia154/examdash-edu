@@ -350,18 +350,28 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     showToast('Cleared wishlist');
   }, [items, showToast, syncRemoveFromCloud]);
 
+  const contextValue = useMemo<WishlistContextValue>(
+    () => ({
+      items,
+      wishlistCount: items.length,
+      isSyncing,
+      isWishlisted,
+      toggleWishlist,
+      removeFromWishlist,
+      clearWishlist,
+    }),
+    [
+      items,
+      isSyncing,
+      isWishlisted,
+      toggleWishlist,
+      removeFromWishlist,
+      clearWishlist,
+    ]
+  );
+
   return (
-    <WishlistContext.Provider
-      value={{
-        items,
-        wishlistCount: items.length,
-        isSyncing,
-        isWishlisted,
-        toggleWishlist,
-        removeFromWishlist,
-        clearWishlist,
-      }}
-    >
+    <WishlistContext.Provider value={contextValue}>
       {children}
     </WishlistContext.Provider>
   );

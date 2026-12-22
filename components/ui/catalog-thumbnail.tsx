@@ -15,6 +15,8 @@ export interface CatalogThumbnailProps {
   imageTitle?: string;
   size?: 'xs' | 'sm' | 'list' | 'lg' | 'card';
   priority?: boolean;
+  eager?: boolean;
+  deferRender?: boolean;
   className?: string;
 }
 
@@ -31,19 +33,16 @@ const SIZE_CLASSES: Record<NonNullable<CatalogThumbnailProps['size']>, string> =
   card: 'w-full',
 };
 
-const FIXED_DIMENSIONS: Partial<
-  Record<
-    NonNullable<CatalogThumbnailProps['size']>,
-    { width: number; height: number }
-  >
+const FIXED_DIMENSIONS: Record<
+  NonNullable<CatalogThumbnailProps['size']>,
+  { width: number; height: number }
 > = {
   xs: { width: 48, height: 64 },
   sm: { width: 64, height: 85 },
   list: { width: 96, height: 128 },
   lg: { width: 128, height: 171 },
+  card: { width: 192, height: 256 },
 };
-
-const CARD_SIZES_HINT = '(max-width: 767px) 30vw, (max-width: 1023px) 19vw, 14vw';
 
 const ICON_SIZES: Record<NonNullable<CatalogThumbnailProps['size']>, string> = {
   xs: 'w-4 h-4',
@@ -53,7 +52,7 @@ const ICON_SIZES: Record<NonNullable<CatalogThumbnailProps['size']>, string> = {
   card: 'w-7 h-7',
 };
 
-export function CatalogThumbnail({
+export const CatalogThumbnail = React.memo(function CatalogThumbnail({
   title,
   collectionName,
   imageUrl,
@@ -62,11 +61,13 @@ export function CatalogThumbnail({
   imageTitle,
   size = 'list',
   priority = false,
+  eager = false,
+  deferRender = false,
   className,
 }: CatalogThumbnailProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const cleanUrl = (imageUrl || '').trim();
-  const canShowImage = Boolean(cleanUrl && failedSrc !== cleanUrl);
+  const canShowImage = Boolean(cleanUrl && failedSrc !== cleanUrl && !deferRender);
 
   const resolvedAlt =
     imageAlt?.trim() ||
@@ -79,7 +80,7 @@ export function CatalogThumbnail({
     collectionName === 'ExamPackDocument' ? FileCheck2 : BookOpen;
   const fixedDims = FIXED_DIMENSIONS[size];
   const quality = 75;
-  const fetchPriority = priority ? 'high' : 'low';
+  const fetchPriority = priority ? 'high' : eager ? 'auto' : 'low';
 
   return (
     <div
@@ -93,35 +94,21 @@ export function CatalogThumbnail({
       )}
     >
       {canShowImage ? (
-        fixedDims ? (
-          <Image
-            src={cleanUrl}
-            alt={resolvedAlt}
-            title={resolvedTitle}
-            width={fixedDims.width}
-            height={fixedDims.height}
-            quality={quality}
-            priority={priority}
-            fetchPriority={fetchPriority}
-            referrerPolicy="no-referrer"
-            onError={() => setFailedSrc(cleanUrl)}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <Image
-            src={cleanUrl}
-            alt={resolvedAlt}
-            title={resolvedTitle}
-            fill
-            sizes={CARD_SIZES_HINT}
-            quality={quality}
-            priority={priority}
-            fetchPriority={fetchPriority}
-            referrerPolicy="no-referrer"
-            onError={() => setFailedSrc(cleanUrl)}
-            className="object-cover"
-          />
-        )
+        <Image
+          src={cleanUrl}
+          alt={resolvedAlt}
+          title={resolvedTitle}
+          width={fixedDims.width}
+          height={fixedDims.height}
+          quality={quality}
+          priority={priority}
+          loading={priority || eager ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchPriority={fetchPriority}
+          referrerPolicy="no-referrer"
+          onError={() => setFailedSrc(cleanUrl)}
+          className="w-full h-full object-cover"
+        />
       ) : (
         <div
           role="img"
@@ -136,4 +123,4 @@ export function CatalogThumbnail({
       )}
     </div>
   );
-}
+});

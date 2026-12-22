@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Search } from 'lucide-react';
 
 const ANIMATED_SEARCH_PROMPTS = [
@@ -20,16 +19,20 @@ export function HomeSearchBar({
   examCount: number;
 }) {
   const router = useRouter();
-  const shouldReduceMotion = useReducedMotion();
   const [promptIdx, setPromptIdx] = useState(0);
 
   useEffect(() => {
-    if (shouldReduceMotion) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setPromptIdx((prev) => (prev + 1) % ANIMATED_SEARCH_PROMPTS.length);
     }, 3200);
     return () => window.clearInterval(timer);
-  }, [shouldReduceMotion]);
+  }, []);
 
   return (
     <button
@@ -44,24 +47,12 @@ export function HomeSearchBar({
           aria-hidden="true"
         />
         <span className="relative flex-1 h-5 overflow-hidden">
-          {shouldReduceMotion ? (
-            <span className="block truncate text-[var(--text-muted)]">
-              {ANIMATED_SEARCH_PROMPTS[0]}
-            </span>
-          ) : (
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.span
-                key={promptIdx}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                className="block truncate text-[var(--text-muted)] group-hover:text-[var(--text-main)] transition-colors"
-              >
-                {ANIMATED_SEARCH_PROMPTS[promptIdx]}
-              </motion.span>
-            </AnimatePresence>
-          )}
+          <span
+            key={promptIdx}
+            className="ed-prompt-enter block truncate text-[var(--text-muted)] group-hover:text-[var(--text-main)] transition-colors"
+          >
+            {ANIMATED_SEARCH_PROMPTS[promptIdx]}
+          </span>
         </span>
       </span>
 

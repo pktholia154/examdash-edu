@@ -633,25 +633,43 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const summary = useMemo(() => calculateCartSummary(items), [items]);
 
+  const contextValue = useMemo<CartContextValue>(
+    () => ({
+      items,
+      summary,
+      isOpen,
+      isCheckingOut,
+      openCart,
+      closeCart,
+      isInCart,
+      getCartItem,
+      addItem,
+      removeItem,
+      clearCart,
+      checkout,
+      buyNow,
+      claimFreeItem,
+    }),
+    [
+      items,
+      summary,
+      isOpen,
+      isCheckingOut,
+      openCart,
+      closeCart,
+      isInCart,
+      getCartItem,
+      addItem,
+      removeItem,
+      clearCart,
+      checkout,
+      buyNow,
+      claimFreeItem,
+    ]
+  );
+
   return (
-    <CartContext.Provider
-      value={{
-        items,
-        summary,
-        isOpen,
-        isCheckingOut,
-        openCart,
-        closeCart,
-        isInCart,
-        getCartItem,
-        addItem,
-        removeItem,
-        clearCart,
-        checkout,
-        buyNow,
-        claimFreeItem,
-      }}
-    >
+    <CartContext.Provider value={contextValue}>
       {children}
     </CartContext.Provider>
   );
